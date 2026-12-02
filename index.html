@@ -51,6 +51,10 @@
   .sub{color:#888;margin:4px 0 22px;letter-spacing:3px;font-size:13px}
   table{margin:0 auto 20px;font-size:13px;text-align:left;border-spacing:10px 3px}
   td:first-child{color:#e0b23a;white-space:nowrap}
+  #prof{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:16px}
+  .pbtn{background:#1c1c22;color:#ccc;border:2px solid #3a3a42;padding:6px 10px;font-family:inherit;font-size:12px;cursor:pointer;max-width:170px}
+  .pbtn small{display:block;color:#888;font-size:10px;margin-top:2px}
+  .pbtn.sel{border-color:#e0b23a;color:#fff;background:#2a2518}
   #go{background:#822;color:#fff;border:2px solid #c44;padding:12px 36px;font-size:18px;font-family:inherit;cursor:pointer;letter-spacing:3px}
   #go:hover{background:#a33}
   #stats{color:#c88;margin:12px 0;font-size:16px;line-height:1.6}
@@ -85,6 +89,8 @@
     <tr><td>Z</td><td>sleep in a bed (wakes if anything is near)</td></tr>
   </table>
   <div class="sub" style="letter-spacing:1px;color:#999">Noise attracts the dead. Bites are fatal. Gunshots carry for blocks.<br>Eat, drink, sleep, bandage your wounds — and survive as many days as you can.</div>
+  <div class="sub" style="margin:14px 0 6px;letter-spacing:2px">CHOOSE A PROFESSION</div>
+  <div id="prof"></div>
   <button id="go">BEGIN</button>
 </div></div>
 
@@ -104,7 +110,8 @@ const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 function hash(x,y){let h=(x*374761393+y*668265263)|0;h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967295;}
 function angDiff(a,b){let d=a-b;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return d;}
 
-const T={GRASS:0,ROAD:1,FLOOR:2,WALL:3,DOORC:4,DOORO:5,TREE:6,RUBBLE:7};
+const T={GRASS:0,ROAD:1,FLOOR:2,WALL:3,DOORC:4,DOORO:5,TREE:6,RUBBLE:7,WINDOW:8,WINDOWO:9,WINDOWB:10};
+const isWin=t=>t===8||t===9||t===10;
 
 /* ============================== items ============================== */
 const FISTS={name:'Fists',dmg:1.2,range:1.0,rate:.5,noise:2.5,kb:.25,multi:1,arc:.9};
@@ -218,6 +225,18 @@ function buildHouse(x0,y0,w,h){
     for(let y=y0+1;y<y0+h-1;y++)if(y!==gap)tiles[idx(px,y)]=T.WALL;
     keep.push([px,gap]);
   }
+  {
+    const partX=w>=8?x0+Math.floor(w/2):-99,placed=[];
+    const cands=[];
+    for(let x=x0+1;x<x0+w-1;x++){cands.push([x,y0]);cands.push([x,y0+h-1]);}
+    for(let y=y0+1;y<y0+h-1;y++){cands.push([x0,y]);cands.push([x0+w-1,y]);}
+    for(const c of cands){
+      if(Math.abs(c[0]-dx)<=1&&Math.abs(c[1]-dy)<=1)continue;
+      if(c[0]===partX||c[0]===partX-1||c[0]===partX+1)continue;
+      if(placed.some(q=>Math.abs(q[0]-c[0])<=1&&Math.abs(q[1]-c[1])<=1))continue;
+      if(tiles[idx(c[0],c[1])]===T.WALL&&rnd()<.2){tiles[idx(c[0],c[1])]=T.WINDOW;placed.push(c);}
+    }
+  }
   const freeNear=(x,y)=>{for(const k of keep)if(Math.abs(k[0]-x)<=1&&Math.abs(k[1]-y)<=1)return false;return true;};
   const wallAdj=(x,y)=>[[1,0],[-1,0],[0,1],[0,-1]].some(d=>tiles[idx(x+d[0],y+d[1])]===T.WALL);
   const place=(type)=>{
@@ -246,7 +265,7 @@ function freeFloorIn(hs){
 function solidT(tx,ty){
   if(tx<0||ty<0||tx>=W||ty>=H)return true;
   const i=ty*W+tx,t=tiles[i];
-  return t===T.WALL||t===T.TREE||t===T.DOORC||objGrid[i]>=0;
+  return t===T.WALL||t===T.TREE||t===T.DOORC||t===T.WINDOW||(t===T.WINDOWB&&(doorBar.get(i)||0)>0)||objGrid[i]>=0;
 }
 function opaque(tx,ty){
   if(tx<0||ty<0||tx>=W||ty>=H)return true;
@@ -278,7 +297,7 @@ function computeFlow(px,py){
       if(nx<0||ny<0||nx>=W||ny>=H)continue;
       const ni=ny*W+nx;if(dist[ni]>=0)continue;
       const t=tiles[ni];if(t===T.WALL||t===T.TREE||objGrid[ni]>=0)continue;
-      dist[ni]=d+(t===T.DOORC?4:1);bq[qt++]=ni;
+      dist[ni]=d+((t===T.DOORC||t===T.WINDOW||(t===T.WINDOWB&&(doorBar.get(ni)||0)>0))?4:1);bq[qt++]=ni;
     }
   }
 }
@@ -317,6 +336,7 @@ function sfx(k){
     case 'swing':burst(.12,.12,1800,'bandpass');break;
     case 'hit':burst(.14,.35,700);tone(110,60,.12,.2,'square');break;
     case 'click':burst(.04,.2,4000,'highpass');break;
+    case 'glass':burst(.3,.4,6000,'highpass');tone(2400,900,.2,.12,'triangle');break;
     case 'door':burst(.25,.3,500);tone(90,60,.2,.15,'triangle');break;
     case 'groan':tone(95+rnd()*40,55+rnd()*20,.7,.07,'sawtooth');break;
     case 'hurt':tone(220,90,.25,.25,'sawtooth');break;
@@ -602,6 +622,7 @@ function renderLoot(){
 
 /* ============================== noise ============================== */
 function noise(x,y,r,loud){
+  r*=1-.3*rain;
   if(loud||r>=10)rings.push({x,y,r:0,max:r,life:.8});
   for(const z of zombies){
     if(z.dead)continue;
@@ -621,7 +642,7 @@ function getTarget(){
     if(d>1.9)continue;
     let cand=null;
     if(objGrid[i]>=0)cand={kind:'obj',o:objs[objGrid[i]],x:cx,y:cy};
-    else if(tiles[i]===T.DOORC||tiles[i]===T.DOORO)cand={kind:'door',i,x:cx,y:cy};
+    else if(tiles[i]===T.DOORC||tiles[i]===T.DOORO||isWin(tiles[i]))cand={kind:'door',i,x:cx,y:cy};
     if(!cand)continue;
     // prefer things in aim direction
     const da=Math.abs(angDiff(Math.atan2(cy-p.y,cx-p.x),p.ang));
@@ -646,7 +667,20 @@ function interact(){
     if(t.o.type==='bed'){say('Press Z to sleep here.');return;}
     noise(player.x,player.y,2.5);openLoot(t.o);sfx('pick');
   }else{
-    const i=t.i;
+    const i=t.i,tt=tiles[i];
+    if(isWin(tt)){
+      const b=doorBar.get(i)||0;
+      if(b>0){
+        doorBar.set(i,b-1);doorHp.set(i,barStr(b-1));giveItem(mk('planks',1));refreshHotbar();
+        noise(player.x,player.y,6);sfx('door');say('Removed a plank.');
+      }else if(tt===T.WINDOW){tiles[i]=T.WINDOWO;meshDirty=true;sfx('door');noise(player.x,player.y,4);say('You open the window. You can climb through.');}
+      else if(tt===T.WINDOWO){
+        for(const z of zombies)if(!z.dead&&Math.floor(z.x)===i%W&&Math.floor(z.y)===((i/W)|0)){say('Something is in the way!','bad');return;}
+        if(Math.floor(player.x)===i%W&&Math.floor(player.y)===((i/W)|0)){say('You are standing in the window.');return;}
+        tiles[i]=T.WINDOW;meshDirty=true;sfx('door');noise(player.x,player.y,3);
+      }else say('The glass is smashed. Barricade it with B — or climb through (watch the glass).');
+      return;
+    }
     if(tiles[i]===T.DOORC){
       const b=doorBar.get(i)||0;
       if(b>0){
@@ -668,16 +702,17 @@ function startAct(label,time,nr,done){
 }
 function barricade(){
   const t=getTarget();
-  if(!t||t.kind!=='door'||tiles[t.i]!==T.DOORC){say('No closed door nearby.');return;}
+  const bt=(t&&t.kind==='door')?tiles[t.i]:-1;
+  if(!(bt===T.DOORC||bt===T.WINDOW||bt===T.WINDOWB)){say('Nothing to barricade here (needs a closed door or a window).');return;}
   const b=doorBar.get(t.i)||0;
   if(b>=maxBar()){say('Fully barricaded.');return;}
   if(countItem('planks')<1){say('You need planks.','bad');return;}
   const i=t.i;
   startAct('Barricading',Math.max(.8,2.5-.18*carpLvl()),9,()=>{
-    if(tiles[i]!==T.DOORC||!removeOne('planks'))return;
+    const ti=tiles[i];if(!(ti===T.DOORC||ti===T.WINDOW||ti===T.WINDOWB)||!removeOne('planks'))return;
     const nb=(doorBar.get(i)||0)+1;
     doorBar.set(i,nb);doorHp.set(i,barStr(nb));
-    sfx('door');say('Barricaded the door ('+nb+'/'+maxBar()+').','good');gainXP('carpentry',5);refreshHotbar();
+    sfx('door');say('Barricaded ('+nb+'/'+maxBar()+').','good');gainXP('carpentry',5);refreshHotbar();
   });
 }
 const DISMANTLE=['cupboard','wardrobe','drawer','shelf','bed'];
@@ -750,11 +785,11 @@ function meleeEnv(d,w){
       if(dead){say('The wall collapses!','good');puff(tx+.5,ty+.5,'#7a6a5c',14);}
       return;
     }
-    if(t===T.DOORC){
-      const dmg=(d.wd||0)+d.dmg*.9+.5,hp=(doorHp.get(i)||DOOR_BASE)-dmg;
-      sfx('door');noise(p.x,p.y,9);puff(tx+.5,ty+.5,'#8f6e47',4);
-      if(hp<=0){tiles[i]=T.DOORO;doorBar.delete(i);doorHp.delete(i);say('You smash the door open.');}
-      else doorHp.set(i,hp);
+    if(bashable(i)){
+      const dmg=(d.wd||0)+d.dmg*.9+.5,wasWin=t!==T.DOORC,res=bashTile(i,dmg);
+      sfx(wasWin?'glass':'door');noise(p.x,p.y,res===3?14:9);puff(tx+.5,ty+.5,wasWin?'#bfe0ee':'#8f6e47',4);
+      if(res===2)say('You smash the door open.');
+      if(res===3)say('You smash the window.');
       wearWeapon(w,1);return;
     }
     if(objGrid[i]>=0){
@@ -765,6 +800,17 @@ function meleeEnv(d,w){
       wearWeapon(w,1);return;
     }
   }
+}
+function bashable(i){const t=tiles[i];return t===T.DOORC||t===T.WINDOW||(t===T.WINDOWB&&(doorBar.get(i)||0)>0);}
+function bashTile(i,dmg){
+  const t=tiles[i],b=doorBar.get(i)||0;
+  let hp=(doorHp.has(i)?doorHp.get(i):(t===T.WINDOW?12:DOOR_BASE))-dmg;
+  if(hp>0){doorHp.set(i,hp);return 0;}
+  if(b>0){doorBar.delete(i);doorHp.set(i,t===T.WINDOW?12:DOOR_BASE);return 1;}
+  doorHp.delete(i);
+  if(t===T.DOORC){tiles[i]=T.DOORO;return 2;}
+  if(t===T.WINDOW){tiles[i]=T.WINDOWB;meshDirty=true;return 3;}
+  return 1;
 }
 function throwBomb(i){
   const p=player;if(p.dead||p.sleeping)return;
@@ -785,6 +831,8 @@ function explode(x,y){
     const i=ty*W+tx,t=tiles[i];
     if(t===T.WALL){if(damageWall(i,105*(1-d/R*.6)))puff(tx+.5,ty+.5,'#7a6a5c',8);}
     else if(t===T.DOORC){tiles[i]=T.DOORO;doorBar.delete(i);doorHp.delete(i);}
+    else if(t===T.WINDOW){tiles[i]=T.WINDOWB;meshDirty=true;doorBar.delete(i);doorHp.delete(i);}
+    else if(t===T.WINDOWB){doorBar.delete(i);doorHp.delete(i);}
     if(objGrid[i]>=0&&d<R*.85)destroyObj(objs[objGrid[i]],false);
   }
   const dd=Math.hypot(p.x-x,p.y-y);
@@ -845,6 +893,7 @@ function attack(){
   }
 }
 function damageZ(z,dmg,dx,dy,kb,quiet){
+  if(z.down>0)dmg*=2.2;
   z.hp-=dmg;sfx('hit');
   for(let i=0;i<5;i++)parts.push({x:z.x,y:z.y,vx:(rnd()-.5)*3+dx*2,vy:(rnd()-.5)*3+dy*2,life:.5,c:'#7a0f0f',s:2+rnd()*2});
   if(z.hp<=0){
@@ -855,6 +904,7 @@ function damageZ(z,dmg,dx,dy,kb,quiet){
     return;
   }
   const kx=dx*kb,ky=dy*kb;tryMove(z,kx,ky);z.stun=.3+kb*.4;
+  if(!(z.down>0)&&kb>=.4&&rnd()<.3+kb*.25){z.down=3.5;z.stun=0;}
   if(!quiet){z.st=2;z.seeing=true;z.lose=0;z.lkx=player.x;z.lky=player.y;}
 }
 function hurt(amt,srcz){
@@ -900,12 +950,13 @@ function sightR(){
   const nf=nightFactor(),p=player;
   let r=nf>.5?(p.flashOn?10:4.5):13;
   if(p.sneak)r*=.55;
-  return r;
+  return r*(1-.25*rain);
 }
 let flowT=0,flowCell=-1;
 function updateZ(z,dt){
   const p=player,dx=p.x-z.x,dy=p.y-z.y,d=Math.hypot(dx,dy);
   z.ft+=dt*z.spd*3;z.cd-=dt;z.stun-=dt;z.wt-=dt;
+  if(z.down>0){z.down-=dt;return;}
   if(z.stun>0)return;
   z.seeT-=dt;
   if(z.seeT<=0){
@@ -953,12 +1004,15 @@ function updateZ(z,dt){
   // door bashing: look ahead
   if(sp>0){
     const lx=Math.floor(z.x+mx*.55),ly=Math.floor(z.y+my*.55),li=ly*W+lx;
-    if(lx>=0&&ly>=0&&lx<W&&ly<H&&tiles[li]===T.DOORC){
+    if(lx>=0&&ly>=0&&lx<W&&ly<H&&bashable(li)){
       sp=0;
-      const hp=(doorHp.get(li)||DOOR_BASE)-14*dt;doorHp.set(li,hp);
+      const wasWin=tiles[li]!==T.DOORC,res=bashTile(li,14*dt);
       z.bashT=(z.bashT||0)-dt;
-      if(z.bashT<=0){z.bashT=.9;sfx('door');noise(z.x,z.y,7);}
-      if(hp<=0){tiles[li]=T.DOORO;doorBar.delete(li);if(Math.hypot(lx-p.x,ly-p.y)<18)say('A door crashes open!','bad');}
+      if(z.bashT<=0){z.bashT=.9;sfx(wasWin?'glass':'door');noise(z.x,z.y,7);}
+      if(Math.hypot(lx-p.x,ly-p.y)<18){
+        if(res===2)say('A door crashes open!','bad');
+        if(res===3){say('A window shatters!','bad');sfx('glass');}
+      }
     }
   }
   if(sp>0&&d>.75){
@@ -995,6 +1049,7 @@ function separate(){
 
 /* ============================== time ============================== */
 function hh(m){const h=Math.floor(m/60)%24,mm=Math.floor(m%60);return String(h).padStart(2,'0')+':'+String(mm).padStart(2,'0');}
+const dimFactor=()=>Math.min(1,nightFactor()+.38*rain);
 function nightFactor(){
   const h=(clock/60)%24;
   if(h>=22||h<5)return 1;
@@ -1032,6 +1087,9 @@ function updatePlayer(dt){
   const fl=fitLvl();
   let spd=p.sneak?1.5:sprint?4.4*(1+.02*fl):2.7*(1+.01*fl);
   if(p.hp<35)spd*=.8;if(p.energy<15)spd*=.85;
+  {const ti=Math.floor(p.y)*W+Math.floor(p.x),tt=tiles[ti];
+   if(tt===T.WINDOWO||tt===T.WINDOWB)spd*=.5;
+   if(ti!==p.lastTile){p.lastTile=ti;if(tt===T.WINDOWB&&!(doorBar.get(ti)>0)&&rnd()<.4&&!p.sneak){p.hp-=3;p.bleed=Math.max(p.bleed,25);say('You cut yourself on the broken glass!','bad');}}}
   if(moving){
     const l=Math.hypot(ix,iy);ix/=l;iy/=l;
     if(mode3d&&gl3){const c=Math.cos(yaw3),sn=Math.sin(yaw3),wx=ix*c+iy*sn,wz=-ix*sn+iy*c;ix=wx;iy=wz;}
@@ -1082,8 +1140,33 @@ function updatePlayer(dt){
 }
 
 /* ============================== main update ============================== */
+function updateWeather(dt){
+  weatherT-=dt;
+  if(weatherT<=0){
+    weatherT=70+rnd()*150;rainTarget=rnd()<.4?.35+rnd()*.65:0;
+    if(rainTarget>0&&rain<.05)say('Dark clouds roll in. It starts to rain.');
+    else if(rainTarget===0&&rain>.2)say('The rain is easing off.');
+  }
+  rain+=clamp(rainTarget-rain,-dt*.06,dt*.06);
+  try{
+    if(audio()&&noiseBuf){
+      if(!rainG){const sr=ac.createBufferSource();sr.buffer=noiseBuf;sr.loop=true;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=2400;rainG=ac.createGain();rainG.gain.value=0;sr.connect(f);f.connect(rainG);rainG.connect(ac.destination);sr.start();}
+      const ind=tiles[Math.floor(player.y)*W+Math.floor(player.x)]===T.FLOOR;
+      rainG.gain.value=rain*(ind?.012:.05);
+    }
+  }catch(e){}
+}
+function drawRain(){
+  if(rain<.03)return;
+  const p=player,ind=tiles[Math.floor(p.y)*W+Math.floor(p.x)]===T.FLOOR,k=rain*(ind?.1:1);
+  ctx.fillStyle='rgba(40,60,90,'+(k*.15)+')';ctx.fillRect(0,0,VW,VH);
+  ctx.strokeStyle='rgba(190,210,235,'+(.2+k*.18)+')';ctx.lineWidth=1;ctx.beginPath();
+  const n=Math.floor(k*240);
+  for(let i=0;i<n;i++){const x=rnd()*VW,y=rnd()*VH,l=10+rnd()*12;ctx.moveTo(x,y);ctx.lineTo(x-3,y+l);}
+  ctx.stroke();
+}
 function step(dt){
-  clock+=dt*GAME_SPEED;
+  clock+=dt*GAME_SPEED;updateWeather(dt);
   if(clock>=1440){clock-=1440;day++;say('Day '+day+' begins.');}
   updatePlayer(dt);
   if(player.dead)return;
@@ -1184,6 +1267,20 @@ function drawWorld(){
         const horiz=tiles[idx(x-1,y)]===T.WALL||tiles[idx(x+1,y)]===T.WALL;
         if(horiz)ctx.fillRect(px+2,py+2,4,TS-4);else ctx.fillRect(px+2,py+2,TS-4,4);
         break;
+      case T.WINDOW:case T.WINDOWO:case T.WINDOWB:{
+        ctx.fillStyle='#3a2f2a';ctx.fillRect(px,py,TS,TS);ctx.fillStyle='#5a4a40';ctx.fillRect(px+2,py+2,TS-4,TS-4);
+        if(t===T.WINDOW){
+          ctx.fillStyle='#9fc9e0';ctx.fillRect(px+6,py+6,TS-12,TS-12);ctx.fillStyle='#e8f4fb';ctx.fillRect(px+7,py+7,6,3);
+          ctx.fillStyle='#5a4a40';ctx.fillRect(px+TS/2-1,py+6,2,TS-12);ctx.fillRect(px+6,py+TS/2-1,TS-12,2);
+        }else if(t===T.WINDOWO){
+          ctx.fillStyle='#1a1410';ctx.fillRect(px+6,py+6,TS-12,TS-12);ctx.fillStyle='#9fc9e0';ctx.fillRect(px+6,py+6,3,TS-12);
+        }else{
+          ctx.fillStyle='#1a1410';ctx.fillRect(px+6,py+6,TS-12,TS-12);ctx.fillStyle='#cfe7f3';
+          for(let k=0;k<4;k++){ctx.beginPath();ctx.moveTo(px+6+k*5,py+6);ctx.lineTo(px+9+k*5,py+6);ctx.lineTo(px+7+k*5,py+12);ctx.fill();}
+        }
+        const wb=doorBar.get(idx(x,y))||0;
+        ctx.fillStyle='#b38b57';for(let k=0;k<wb;k++){ctx.fillRect(px+1,py+5+k*7,TS-2,6);ctx.fillStyle='#6f522f';ctx.fillRect(px+1,py+9+k*7,TS-2,1);ctx.fillStyle='#b38b57';}
+        break;}
     }
     if(t===T.ROAD){ // dashed center markings
       const onH=(y%24>=6&&y%24<=9),onV=(x%24>=6&&x%24<=9);
@@ -1249,6 +1346,11 @@ function drawWorld(){
 }
 function drawZombie(z){
   const sx=z.x*TS,sy=z.y*TS;
+  if(z.down>0){
+    ctx.save();ctx.translate(sx,sy);ctx.rotate(z.ang);
+    ctx.fillStyle='rgba(0,0,0,.3)';ctx.fillRect(-12,-6,27,14);ctx.fillStyle='#4a5a6b';ctx.fillRect(-12,-6,18,12);
+    ctx.fillStyle='#8aa075';ctx.beginPath();ctx.arc(10,0,6,0,6.28);ctx.fill();ctx.restore();return;
+  }
   ctx.save();ctx.translate(sx,sy);ctx.rotate(z.ang);
   const bob=Math.sin(z.ft)*2,lu=z.lunge>0?5:0;
   ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(1,2,11,9,0,0,6.28);ctx.fill();
@@ -1298,7 +1400,7 @@ function drawPlayer(){
   ctx.restore();
 }
 function drawLighting(){
-  const p=player,nf=nightFactor(),UN=.9,night=.84*nf;
+  const p=player,nf=dimFactor(),UN=.9,night=.84*nf;
   const px=p.x*TS-camx,py=p.y*TS-camy;
   dctx.globalCompositeOperation='source-over';
   dctx.clearRect(0,0,VW,VH);
@@ -1375,6 +1477,7 @@ function drawHUD(){
   const moods=[];
   if(p.bleed>0)moods.push(['🩸','Bleeding']);
   if(p.infected)moods.push(['☣️','Infected']);
+  if(rain>.25)moods.push(['🌧️','Raining']);
   if(p.sick>0)moods.push(['🤢','Food poisoning']);
   if(p.hunger<25)moods.push(['🍖','Hungry']);
   if(p.thirst<25)moods.push(['🥵','Thirsty']);
@@ -1418,6 +1521,7 @@ function drawHUD(){
     let txt='';
     if(t.kind==='fire')txt='[E] Cook at campfire';
     else if(t.kind==='obj')txt=t.o.type==='stove'?'[E] Cook':t.o.type==='bed'?'[Z] Sleep   [V] Dismantle':'[E] Search '+OBJ_STYLE[t.o.type][1].toLowerCase()+(t.o.items.length?'':' (empty)'+(DISMANTLE.includes(t.o.type)?'   [V] Dismantle':''));
+    else if(isWin(tiles[t.i])){const b=doorBar.get(t.i)||0,tt=tiles[t.i];txt=b?'[E] Remove plank   [B] Add plank ('+b+'/'+maxBar()+')':tt===T.WINDOW?'[E] Open window   [B] Barricade':tt===T.WINDOWO?'[E] Close window':'[B] Barricade   (broken glass)';}
     else if(tiles[t.i]===T.DOORC){const b=doorBar.get(t.i)||0;txt=b?'[E] Remove plank   [B] Add plank ('+b+'/'+maxBar()+')':'[E] Open door   [B] Barricade';}
     else txt='[E] Close door';
     const sp_=toScreen(t.x,t.y),sx=sp_[0],sy=sp_[1]-24;
@@ -1458,13 +1562,14 @@ function render(){
   for(const r of rings){ctx.strokeStyle='rgba(255,220,120,'+(r.life*.35)+')';ctx.lineWidth=2;ctx.beginPath();ctx.arc(r.x*TS,r.y*TS,Math.min(r.r,r.max)*TS,0,6.28);ctx.stroke();}
   ctx.restore();
   drawLighting();
+  drawRain();
   // crosshair
   ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(mouse.x,mouse.y,6,0,6.28);ctx.moveTo(mouse.x-10,mouse.y);ctx.lineTo(mouse.x-3,mouse.y);ctx.moveTo(mouse.x+3,mouse.y);ctx.lineTo(mouse.x+10,mouse.y);ctx.stroke();
   drawHUD();
 }
 
 /* ============================== 3D renderer (WebGL) ============================== */
-let wallHp=new Map(),bombs=[],camX3=null,camZ3=0,cam2x=null,cam2y=0,cam2t=0,yaw3=0,drag3=false,lastX3=0,mode3d=false,gl3=null,zoom3=1,meshDirty=true,cam3=null,doorList=[];
+let rain=0,rainTarget=0,weatherT=120,rainG=null,winList=[],wallHp=new Map(),bombs=[],camX3=null,camZ3=0,cam2x=null,cam2y=0,cam2t=0,yaw3=0,drag3=false,lastX3=0,mode3d=false,gl3=null,zoom3=1,meshDirty=true,cam3=null,doorList=[];
 const STRIDE=10;
 const S3={a:new Float32Array(3500000),i:0}, D3={a:new Float32Array(1200000),i:0};
 const visArr=new Uint8Array(W*H);
@@ -1520,7 +1625,7 @@ function ent3(X,Z,ang,lx,cy,lz,sx,sy,sz,col,flag){
   box3(D3,X+lx*c-lz*s,cy,Z+lx*s+lz*c,sx,sy,sz,col,flag||0,ang);
 }
 function buildStatic(){
-  S3.i=0;doorList=[];
+  S3.i=0;doorList=[];winList=[];
   const wallC=hx('#6a5748');
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
     const t=tiles[y*W+x],h=hash(x,y);let c;
@@ -1537,6 +1642,15 @@ function buildStatic(){
     }
     if(t===T.RUBBLE){for(let k=0;k<4;k++){const a=hash(x*3+k,y),b=hash(x,y*3+k);box3(S3,x+.15+a*.7,.07+b*.1,y+.15+b*.7,.2+a*.25,.14+b*.2,.2+b*.2,k%2?hx('#4d4944'):hx('#8a847a'),0,a*3);}}
     else if(t===T.WALL){const v=(.92+h*.14)*(.55+.45*(wallHp.has(y*W+x)?wallHp.get(y*W+x)/WALL_HP:1));box3(S3,x+.5,.85,y+.5,1,1.7,1,[wallC[0]*v,wallC[1]*v,wallC[2]*v],1);}
+    else if(isWin(t)){
+      const horiz=tiles[y*W+x-1]===T.WALL||tiles[y*W+x+1]===T.WALL||isWin(tiles[y*W+x-1])||isWin(tiles[y*W+x+1]);
+      const wc=[wallC[0]*.95,wallC[1]*.95,wallC[2]*.95];
+      box3(S3,x+.5,.4,y+.5,1,.8,1,wc,1);box3(S3,x+.5,1.58,y+.5,1,.24,1,wc,1);
+      if(t===T.WINDOW){if(horiz)box3(S3,x+.5,1.12,y+.5,.96,.7,.05,hx('#a8d2e8'),1);else box3(S3,x+.5,1.12,y+.5,.05,.7,.96,hx('#a8d2e8'),1);}
+      else if(t===T.WINDOWO){if(horiz)box3(S3,x+.08,1.12,y+.5,.06,.7,.7,hx('#a8d2e8'),1);else box3(S3,x+.5,1.12,y+.08,.7,.7,.06,hx('#a8d2e8'),1);}
+      else{for(let k=0;k<3;k++){const a=-.3+k*.3;if(horiz)box3(S3,x+.5+a,1.36,y+.5,.08,.2,.05,hx('#cfe7f3'),1);else box3(S3,x+.5,1.36,y+.5+a,.05,.2,.08,hx('#cfe7f3'),1);}}
+      winList.push(y*W+x);
+    }
     else if(t===T.TREE){
       box3(S3,x+.5,.45,y+.5,.22,.9,.22,hx('#4b3220'),0);
       box3(S3,x+.5,1.35,y+.5,1.0,.9,1.0,hx('#2b5a2f'),1,h*1.2);
@@ -1571,6 +1685,7 @@ function human3(X,Z,ang,o){
 }
 function drawZombie3(z){
   const sk=hx(z.run?'#9aa886':'#8aa075'),sh=hx(ZSHIRT[((z.tint||0)*6)|0]);
+  if(z.down>0){ent3(z.x,z.y,z.ang,0,.12,0,.8,.2,.44,sh);ent3(z.x,z.y,z.ang,.52,.15,0,.27,.26,.27,sk);return;}
   human3(z.x,z.y,z.ang,{shirt:z.run?hx('#7a3a3a'):sh,pants:hx('#33363f'),skin:sk,ph:z.ft*1.2});
   const lg=z.lunge>0?.2:0;
   ent3(z.x,z.y,z.ang,.3+lg,1.0,-.2,.55,.11,.11,sk);
@@ -1623,6 +1738,11 @@ function buildDynamic(){
     }else{
       if(horiz)box3(D3,x+.08,.78,y+.5,.1,1.56,.86,dc,1);else box3(D3,x+.5,.78,y+.08,.86,1.56,.1,dc,1);
     }
+  }
+  for(const wi of winList){
+    const x=wi%W,y=(wi/W)|0;if(!near(x,y))continue;const b=doorBar.get(wi)||0;if(!b)continue;
+    const horiz=tiles[wi-1]===T.WALL||tiles[wi+1]===T.WALL||isWin(tiles[wi-1])||isWin(tiles[wi+1]),pc=hx('#b38b57');
+    for(let k=0;k<b;k++){if(horiz)box3(D3,x+.5,.92+k*.25,y+.5,1.02,.13,.3,pc,1);else box3(D3,x+.5,.92+k*.25,y+.5,.3,.13,1.02,pc,1);}
   }
   const dcol=hx('#5a0c0c');
   for(let k=Math.max(0,decals.length-250);k<decals.length;k++){const d=decals[k];if(!near(d.x,d.y))continue;box3(D3,d.x,.02,d.y,d.s/16,.015,d.s/16,d.c?hx(d.c):dcol,0);}
@@ -1712,7 +1832,7 @@ function render3D(){
   g.uniform1i(g.u.uVis,0);g.uniform2f(g.u.uMap,W,H);g.uniformMatrix4fv(g.u.uVP,false,new Float32Array(VP));
   g.uniform3f(g.u.uP,p.x,0,p.y);g.uniform2f(g.u.uCamE,sy_,cy_);
   g.uniform3f(g.u.uDir,Math.cos(p.ang),Math.sin(p.ang),p.flashOn?1:0);
-  g.uniform1f(g.u.uNight,nightFactor());g.uniform1f(g.u.uBoom,(fx.flash>0||fx.boom>0)?1:0);
+  g.uniform1f(g.u.uNight,dimFactor());g.uniform1f(g.u.uBoom,(fx.flash>0||fx.boom>0)?1:0);
   const fa=new Float32Array(12);
   fires.slice().sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y)).slice(0,4).forEach((f,i)=>{fa[i*3]=f.x;fa[i*3+1]=f.y;fa[i*3+2]=1;});
   g.uniform3fv(g.u.uFire,fa);
@@ -1720,6 +1840,7 @@ function render3D(){
   g.bindBuffer(g.ARRAY_BUFFER,g.dbuf);g.bufferData(g.ARRAY_BUFFER,D3.a.subarray(0,D3.i),g.DYNAMIC_DRAW);
   bindAttribs(g,g.dbuf);g.drawArrays(g.TRIANGLES,0,D3.i/STRIDE);
   ctx.clearRect(0,0,VW,VH);
+  drawRain();
   drawHUD();
   ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(mouse.x,mouse.y,6,0,6.28);ctx.moveTo(mouse.x-10,mouse.y);ctx.lineTo(mouse.x-3,mouse.y);ctx.moveTo(mouse.x+3,mouse.y);ctx.lineTo(mouse.x+10,mouse.y);ctx.stroke();
 }
@@ -1729,15 +1850,36 @@ function toggleView(){
 }
 
 /* ============================== game flow ============================== */
+const PROFS=[
+  {id:'none',name:'Unemployed',desc:'No skills. No help.',sk:{},items:[]},
+  {id:'chef',name:'Chef',desc:'Cooking 2 · potatoes, eggs',sk:{cooking:2},items:[['potato',2],['eggs',2]]},
+  {id:'carp',name:'Carpenter',desc:'Carpentry 2 · planks, nails',sk:{carpentry:2},items:[['planks',4],['nails',8]]},
+  {id:'ath',name:'Athlete',desc:'Fitness 3 · runs far',sk:{fitness:3},items:[]},
+  {id:'cop',name:'Police Officer',desc:'Fitness 1 · pistol, torch',sk:{fitness:1},items:[['pistol',1],['ammo',12],['flashlight',1],['battery',1]]},
+  {id:'nurse',name:'Nurse',desc:'Bandages, first aid kit',sk:{},items:[['bandage',3],['medkit',1],['cloth',2]]}
+];
+let profession='none';
+(function(){
+  const el=document.getElementById('prof');
+  PROFS.forEach(pf=>{
+    const b=document.createElement('button');b.className='pbtn'+(pf.id===profession?' sel':'');b.innerHTML=pf.name+'<small>'+pf.desc+'</small>';
+    b.onclick=()=>{profession=pf.id;[...el.children].forEach(c=>c.classList.remove('sel'));b.classList.add('sel');};
+    el.appendChild(b);
+  });
+})();
 function newGame(){
   genWorld();
-  inv=Array(12).fill(null);kills=0;clock=8*60;day=1;bombs=[];camX3=null;cam2x=null;meshDirty=true;hordeT=40;traps=[];fires=[];cookSrc=null;corpses=[];decals=[];parts=[];tracers=[];rings=[];
+  inv=Array(12).fill(null);kills=0;clock=8*60;day=1;rain=0;rainTarget=0;weatherT=120;bombs=[];camX3=null;cam2x=null;meshDirty=true;hordeT=40;traps=[];fires=[];cookSrc=null;corpses=[];decals=[];parts=[];tracers=[];rings=[];
   // start in the house nearest map center
   let best=null,bd=1e9;
   for(const hs of houses){const d=Math.hypot(hs.x0+hs.w/2-W/2,hs.y0+hs.h/2-H/2);if(d<bd){bd=d;best=hs;}}
   const f=freeFloorIn(best)||[best.x0+2.5,best.y0+2.5];
   player={x:f[0],y:f[1],r:.28,ang:0,hp:100,hunger:80,thirst:75,energy:90,stam:100,bleed:0,sick:0,skills:{cooking:{lvl:0,xp:0},carpentry:{lvl:0,xp:0},fitness:{lvl:0,xp:0}},infected:false,infT:0,
     cd:0,hit:0,swing:0,weapon:null,flashOn:false,sleeping:false,dead:false,sneak:false,tired:false,step:0,noiseT:0,sx:VW/2,sy:VH/2,lastCharge:100};
+  {const pf=PROFS.find(q=>q.id===profession)||PROFS[0];
+   for(const k in pf.sk)player.skills[k].lvl=pf.sk[k];
+   for(const it of pf.items)giveItem(mk(it[0],it[1]));
+   if(pf.id!=='none')say('Profession: '+pf.name+'.');}
   giveItem(mk('cloth',2));giveItem(mk('bandage',2));giveItem(rollItem('water'));giveItem(mk('rawmeat',1));giveItem(mk('eggs',2));giveItem(rollItem('knife'));
   seedZombies();
   computeFlow(player.x,player.y);flowCell=-1;
@@ -1766,7 +1908,7 @@ document.getElementById('go').addEventListener('click',()=>{
 document.getElementById('stats').innerHTML='';
 requestAnimationFrame(loop);
 if(init3D()){mode3d=true;glc.style.display='block';}
-window.__dh={get state(){return {player,zombies,day,clock,kills,objs,fires,inv,traps,tiles,bombs};},step,newGame};
+window.__dh={setRain(v){rain=v;rainTarget=v;weatherT=999;},get state(){return {player,zombies,day,clock,kills,objs,fires,inv,traps,tiles,bombs};},step,newGame};
 })();
 </script>
 </body>
